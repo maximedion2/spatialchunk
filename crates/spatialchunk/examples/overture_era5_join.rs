@@ -96,7 +96,7 @@ async fn geometry_join(ctx: &SessionContext) -> Result<()> {
         temperature AS (
             SELECT
                 latitude AS lat,
-                CASE WHEN longitude > 180 THEN longitude - 360 ELSE longitude END AS lon,
+                shiftlongitude(longitude) AS lon,
                 t2m AS temperature
             FROM era5
             WHERE valid_time = TIMESTAMP '2024-01-01T10:00:00'
@@ -130,7 +130,7 @@ async fn geography_join(ctx: &SessionContext) -> Result<()> {
         temperature AS (
             SELECT
                 latitude AS lat,
-                CASE WHEN longitude > 180 THEN longitude - 360 ELSE longitude END AS lon,
+                shiftlongitude(longitude) AS lon,
                 t2m AS temperature
             FROM era5
             WHERE valid_time = TIMESTAMP '2024-01-01T10:00:00'
@@ -155,7 +155,7 @@ async fn run_with_and_without_dynamic_filters(ctx: &SessionContext, query: &str)
     // enabling the dynamic filter pushdown reduces the query time from ~2700 secs
     // to about ~35 secs.
     let mut results = Vec::new();
-    for join_dynamic_filters in [true] {
+    for join_dynamic_filters in [true, false] {
         ctx.sql(&format!(
             "SET datafusion.optimizer.enable_join_dynamic_filter_pushdown = {join_dynamic_filters}"
         ))
@@ -173,6 +173,6 @@ async fn run_with_and_without_dynamic_filters(ctx: &SessionContext, query: &str)
         results.push(formatted);
     }
 
-    //println!("results match: {}", results[0] == results[1]);
+    println!("results match: {}", results[0] == results[1]);
     Ok(())
 }

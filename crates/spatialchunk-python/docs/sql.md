@@ -1,0 +1,161 @@
+# SQL
+
+Queries run on [DataFusion](https://datafusion.apache.org/), so everything in
+DataFusion's [SQL reference](https://datafusion.apache.org/user-guide/sql/index.html)
+is supported: the statements, the built-in functions, and the
+[configuration settings](https://datafusion.apache.org/user-guide/configs.html),
+set with `SET` or with the `config` of the `SessionContext`. This page covers what
+spatialchunk adds on top: the geometry and geography types, the spatial
+functions, and the spatial join.
+
+## Geometries and geographies
+
+Geometries and geographies are stored as WKB in `Binary` or `BinaryView` columns,
+labeled with the `geoarrow.wkb` Arrow extension type in the field's metadata
+(`ARROW:extension:name`). The extension metadata (`ARROW:extension:metadata`)
+holds the crs, and the edges for a geography.
+
+- A **geometry** has planar edges, in any crs.
+- A **geography** has spherical edges, its coordinates are longitude/latitude in
+  `EPSG:4326`.
+
+A plain binary column isn't treated as a geometry, the spatial functions reject it
+when the query is planned. It needs to be labeled first, with `st_geomfromwkb`.
+Geometry columns of geoparquet files are labeled when the table is registered,
+with the crs from the geoparquet metadata (`EPSG:4326` when it's not set).
+
+### Coordinate reference systems
+
+A crs argument is a literal, either a string or an integer:
+
+- `'EPSG:<code>'`, e.g. `'EPSG:4326'`, or just the code, `4326` or `'4326'`.
+- `'WGS84'`.
+- A proj string, e.g. `'+proj=longlat +datum=WGS84'`.
+
+### Units
+
+Distances and areas are in the units of the crs for geometries, and in meters
+(square meters for areas) for geographies.
+
+## Constructing geometries
+
+| Function | Description |
+|---|---|
+| `st_geomfromwkb(wkb [, crs])` | Labels a WKB binary column as a geometry. The bytes are unchanged. |
+| `st_geomfromwkt(wkt [, crs])` | Parses a WKT string column into a geometry. |
+| `st_point(x, y [, crs])` | A point geometry from two `Float64` columns. |
+| `st_makeline(point, point)` | A 2 point line string from two points, of the same type and crs. |
+| `st_togeography(geo)` | Transforms a geometry to `EPSG:4326` and labels it as a geography. A geography is returned as is. |
+
+```sql
+SELECT st_togeography(st_point(lon, lat, 'EPSG:4326')) AS location FROM era5
+```
+
+## Functions
+
+| Function | Geometry | Geography | Description |
+|---|---|---|---|
+| `st_setcrs(geom, crs)` | ✓ | | Sets the crs, replacing any existing one. The coordinates aren't transformed. |
+| `st_transform(geom, crs)` | ✓ | | Transforms the coordinates to another crs. |
+| `st_shiftlongitude(geom)` | ✓ | | Wraps the longitudes to -180..180. |
+| `shiftlongitude(x)` | | | Wraps a `Float64` longitude to -180..180. |
+| `st_area(geo)` | ✓ | ✓ | The area, as a `Float64`. |
+| `st_distance(geo, geo)` | ✓ | ✓ | The minimum distance between two geos, as a `Float64`. |
+| `st_buffer(geo, radius [, style])` | ✓ | ✓ | The polygon covering every point within `radius` of the geo. |
+
+The `style` of `st_buffer` is either an integer, the number of segments per
+quarter circle, or a [PostGIS style string](https://postgis.net/docs/ST_Buffer.html),
+with the `quad_segs`, `endcap`, `join`, `mitre_limit` and `side` parameters, e.g.
+`'quad_segs=4 endcap=flat'`.
+
+## Spatial predicates
+
+The predicates return a `Boolean`. Both operands must be the same type (both
+geometries or both geographies), in the same crs.
+
+| Function | Geometry | Geography | True when |
+|---|---|---|---|
+| `st_intersects(a, b)` | ✓ | ✓ | `a` and `b` share at least one point. |
+| `st_within(a, b)` | ✓ | ✓ | `a` is inside `b`. |
+| `st_contains(a, b)` | ✓ | ✓ | `b` is inside `a`. |
+| `st_coveredby(a, b)` | ✓ | ✓ | No point of `a` is outside `b`. |
+| `st_covers(a, b)` | ✓ | ✓ | No point of `b` is outside `a`. |
+| `st_touches(a, b)` | ✓ | | `a` and `b` touch at their boundaries, without their interiors intersecting. |
+| `st_dwithin(a, b, distance)` | ✓ | ✓ | `a` and `b` are within `distance` of each other. |
+
+## Spatial joins
+
+A join on a spatial predicate runs as a spatial join: the rows of one side are put
+in a spatial index, and the rows of the other side are matched against it.
+
+```sql
+SELECT c.name, avg(t.temperature)
+FROM counties c
+JOIN temperature t
+    ON st_within(st_point(t.lon, t.lat), c.geom)
+GROUP BY c.name
+```
+
+A join runs as a spatial join when:
+
+- It's joined on one of the spatial predicates, with each operand referencing
+  only one side of the join (in either order).
+- It has no equality condition. With one, e.g. `ON a.id = b.id AND st_within(...)`,
+  DataFusion runs a hash join on the equality, and the spatial predicate is
+  applied as a filter. Other conditions in the `ON` clause are fine, they're
+  applied as a filter on the matches.
+- For `st_dwithin`, the distance is a literal.
+
+The index is built from the left side of the join, and the right side is matched
+against it, so the smaller side should be on the left.
+
+### Pruning the right side
+
+With `datafusion.optimizer.enable_join_dynamic_filter_pushdown` enabled, the spatial index is pushed down to the scan of the right side once
+it's built. Zarr stores and icechunk repos then skip the chunks, and geoparquet
+files the files and row groups, that can't match any geometry of the index. For
+large datasets, this is often the difference between reading everything and
+reading a small fraction of the data.
+
+This works when the right side's operand of the predicate is built only from
+operations whose bounds can be computed from the bounds of their inputs:
+
+- A geometry or geography column.
+- `st_point(x, y [, crs])`, where `x` and `y` can be any numeric expression of a
+  single column each, e.g. `shiftlongitude(lon)`.
+- `st_setcrs` and `st_buffer`, with literal arguments other than the geo.
+- `st_togeography`, of a geometry in `EPSG:4326` or of a geography.
+- Casts.
+
+Any other operation, e.g. `st_transform`, still gives the right results, but
+nothing is pruned. For geoparquet files, the operand can only read a single
+column, the geometry column. For `st_dwithin`, the bounds are expanded by the
+distance.
+
+### Join order
+
+DataFusion can swap the sides of a join, from their statistics, to put the
+smaller side on the left (`datafusion.optimizer.join_reordering`, enabled by
+default). That's usually what's wanted, but if the statistics put the large table
+on the left, the index is built from it, and the small table is pruned instead,
+which loses most of the benefit. To make sure the index is built from the table
+written on the left, disable the reordering:
+
+```python
+ctx = SessionContext(config={"datafusion.optimizer.join_reordering": "false"})
+```
+
+## Filters on geoparquet files
+
+A filter with a spatial predicate between a geometry column and a literal skips
+the files and row groups of geoparquet files whose bounding box can't match:
+
+```sql
+SELECT * FROM division_areas
+WHERE st_intersects(geometry, st_geomfromwkt('POLYGON((...))', 'EPSG:4326'))
+```
+
+It's also recommended to enable DataFusion's parquet filter pushdown,
+`datafusion.execution.parquet.pushdown_filters`. The filters are then evaluated
+while decoding, so the large columns, like the geometries, are only decoded for
+the rows that pass the filters.

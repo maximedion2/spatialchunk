@@ -39,7 +39,7 @@ impl Drop for IoRuntime {
         if let Some(thread_join_handle) = self.thread_join_handle.take() {
             // If the thread is still running, we wait for it to finish.
             if let Err(e) = thread_join_handle.join() {
-                eprintln!("Error joining CPU runtime thread: {e:?}",);
+                eprintln!("Error joining I/O runtime thread: {e:?}",);
             }
         }
     }

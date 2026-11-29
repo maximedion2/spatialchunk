@@ -5,9 +5,22 @@ build-backend = "maturin"
 [project]
 name = "spatialchunk"
 version = "0.1.0"
-requires-python = ">=3.10"
-dependencies = ["datafusion>=43.0.0"]
+requires-python = ">=3.12"
+dependencies = ["pyarrow>=14"]
+
+[dependency-groups]
+docs = [
+    "maturin>=1.0",
+    "patchelf; sys_platform == 'linux'",
+    "mkdocs",
+    "mkdocs-material",
+    "mkdocstrings[python]",
+]
+test = ["maturin>=1.0", "patchelf; sys_platform == 'linux'", "pytest", "icechunk>=1", "zarr>=3", "numpy", "pandas"]
 
 [tool.maturin]
 python-source = "python"
 module-name = "spatialchunk._internal"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
