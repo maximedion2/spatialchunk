@@ -2,6 +2,7 @@
 
 [![tests](https://github.com/maximedion2/spatialchunk/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/maximedion2/spatialchunk/actions/workflows/tests.yml)
 [![lint](https://github.com/maximedion2/spatialchunk/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/maximedion2/spatialchunk/actions/workflows/lint.yml)
+[![PyPI](https://img.shields.io/pypi/v/spatialchunk)](https://pypi.org/project/spatialchunk/)
 
 ## Overview
 This library is being designed to allow efficiently running spatial queries against chunked file storage, namely zarr and icechunk. In particular, it aims at handling spatial join pushdown against data that can be pruned via spatial indexing. It started off as a project mostly for reading zarr data, but has evolved into something that adds more focus on the geospatial queries.

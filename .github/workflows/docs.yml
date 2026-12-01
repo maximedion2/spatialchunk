@@ -1,0 +1,52 @@
+name: docs
+
+on:
+  # manually, from the actions tab, for docs-only changes.
+  workflow_dispatch:
+  # from the release workflow, after a new version is published.
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# a deploy in progress isn't cancelled, a newer one waits for it.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build docs
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+    - uses: astral-sh/setup-uv@v6
+    # the api reference is read from the docstrings of the compiled module,
+    # so the package is built and installed first.
+    - name: Build docs
+      working-directory: crates/spatialchunk-python
+      run: |
+        uv sync --group docs --no-install-project
+        uv run --no-sync maturin develop --uv
+        uv run --no-sync mkdocs build --strict
+    - uses: actions/upload-pages-artifact@v3
+      with:
+        path: crates/spatialchunk-python/site
+
+  deploy:
+    name: Deploy docs
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - id: deployment
+      uses: actions/deploy-pages@v4

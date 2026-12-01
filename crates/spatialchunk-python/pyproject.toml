@@ -1,12 +1,32 @@
 [build-system]
-requires = ["maturin>=1.0"]
+requires = ["maturin>=1.9,<2"]
 build-backend = "maturin"
 
 [project]
 name = "spatialchunk"
-version = "0.1.0"
+# from the version in Cargo.toml.
+dynamic = ["version"]
+description = "SQL queries, spatial functions and spatial joins on zarr, icechunk and geoparquet data"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "Maxime Dion", email = "maxdion@gmail.com" }]
 requires-python = ">=3.12"
 dependencies = ["pyarrow>=14"]
+keywords = ["zarr", "icechunk", "geoparquet", "geospatial", "sql", "datafusion"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+
+[project.urls]
+Documentation = "https://maximedion2.github.io/spatialchunk/"
+Repository = "https://github.com/maximedion2/spatialchunk"
 
 [dependency-groups]
 docs = [

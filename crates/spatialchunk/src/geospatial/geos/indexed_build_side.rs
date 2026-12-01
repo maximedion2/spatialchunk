@@ -12,7 +12,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use arrow::compute::{interleave, nullif};
 use arrow_array::{new_null_array, Array, ArrayRef, BooleanArray, RecordBatch};
@@ -22,6 +22,7 @@ use futures::TryStreamExt;
 use geo_index::rtree::sort::HilbertSort;
 use geo_index::rtree::{Node, RTree as GeoRTree, RTreeBuilder, RTreeIndex};
 use geo_types::Rect;
+use once_cell::sync::OnceCell;
 
 use super::boxed_geo_batch::{BBoxedGeoBatch, BBoxedGeoStream};
 use super::joinable_geo::{GeoKernel, JoinableGeo, Planar, Spherical};
@@ -110,18 +111,15 @@ fn indexed_wkb(array: &ArrayRef, row_idx: usize) -> Result<&[u8], GeoError> {
 // Lazy, thread-safe cache of parsed build-side JoinableGeo's.
 pub(crate) struct CachedJoinableGeo<K: GeoKernel> {
     geo_arrays: Vec<ArrayRef>,
-    cache: Vec<Vec<AtomicPtr<JoinableGeo<K>>>>,
+    // boxed, so that an unparsed slot only takes the size of a pointer.
+    cache: Vec<Vec<OnceCell<Box<JoinableGeo<K>>>>>,
 }
 
 impl<K: GeoKernel> CachedJoinableGeo<K> {
     pub(crate) fn new(geo_arrays: Vec<ArrayRef>) -> Self {
         let cache = geo_arrays
             .iter()
-            .map(|arr| {
-                (0..arr.len())
-                    .map(|_| AtomicPtr::new(std::ptr::null_mut()))
-                    .collect()
-            })
+            .map(|arr| (0..arr.len()).map(|_| OnceCell::new()).collect())
             .collect();
         Self { geo_arrays, cache }
     }
@@ -133,41 +131,13 @@ impl<K: GeoKernel> CachedJoinableGeo<K> {
         positions
             .iter()
             .map(|&(batch_idx, row_idx)| {
-                let slot = &self.cache[batch_idx][row_idx];
-                let ptr = slot.load(Ordering::Acquire);
-                if !ptr.is_null() {
-                    return Ok(unsafe { &*ptr });
-                }
-                let arr = &self.geo_arrays[batch_idx];
-                let bytes: &[u8] = indexed_wkb(arr, row_idx)?;
-                let new_ptr = Box::into_raw(Box::new(JoinableGeo::from_wkb(bytes)?));
-                match slot.compare_exchange(
-                    std::ptr::null_mut(),
-                    new_ptr,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                ) {
-                    Ok(_) => Ok(unsafe { &*new_ptr }),
-                    Err(existing) => {
-                        unsafe { drop(Box::from_raw(new_ptr)) };
-                        Ok(unsafe { &*existing })
-                    }
-                }
+                let geo = self.cache[batch_idx][row_idx].get_or_try_init(|| {
+                    let bytes = indexed_wkb(&self.geo_arrays[batch_idx], row_idx)?;
+                    JoinableGeo::from_wkb(bytes).map(Box::new)
+                })?;
+                Ok(geo.as_ref())
             })
             .collect()
-    }
-}
-
-impl<K: GeoKernel> Drop for CachedJoinableGeo<K> {
-    fn drop(&mut self) {
-        for batch in &self.cache {
-            for slot in batch {
-                let p = slot.load(Ordering::Acquire);
-                if !p.is_null() {
-                    unsafe { drop(Box::from_raw(p)) };
-                }
-            }
-        }
     }
 }
 

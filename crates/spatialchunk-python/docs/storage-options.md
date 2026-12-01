@@ -60,6 +60,6 @@ the other options are also read from the environment when they're not set (e.g.
 
 ## Geoparquet
 
-Geoparquet files are read through a storage connection registered on the session
-for the whole bucket. Registering a remote geoparquet table replaces the
-connection for its bucket, along with the options it was set up with.
+As with any file-based table in DataFusion, geoparquet tables in the same bucket
+share one storage connection, the one set up by the last `register_geoparquet`
+call for that bucket.

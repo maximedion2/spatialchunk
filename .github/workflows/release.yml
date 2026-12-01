@@ -1,0 +1,108 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "python-*"
+
+permissions:
+  contents: read
+
+jobs:
+  # the tag must be python-<version of the package>, on a commit that's on main.
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Check the tag matches the package version
+      run: |
+        version=$(cargo metadata --no-deps --format-version 1 \
+          | jq -r '.packages[] | select(.name == "spatialchunk-python") | .version')
+        tag_version="${GITHUB_REF_NAME#python-}"
+        if [ "$version" != "$tag_version" ]; then
+          echo "the tag version ($tag_version) doesn't match the package version ($version)"
+          exit 1
+        fi
+    - name: Check the tag is on main
+      run: |
+        if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          echo "the tagged commit isn't on main"
+          exit 1
+        fi
+
+  wheels:
+    name: Build wheels (${{ matrix.platform.target }})
+    needs: check
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      matrix:
+        platform:
+          - runner: ubuntu-latest
+            target: x86_64
+            manylinux: "2_28"
+          - runner: ubuntu-24.04-arm
+            target: aarch64
+            manylinux: "2_28"
+          - runner: macos-latest
+            target: x86_64-apple-darwin
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+          - runner: windows-latest
+            target: x64
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: PyO3/maturin-action@v1
+      with:
+        target: ${{ matrix.platform.target }}
+        manylinux: ${{ matrix.platform.manylinux }}
+        args: --release --out dist --manifest-path crates/spatialchunk-python/Cargo.toml
+    - uses: actions/upload-artifact@v4
+      with:
+        name: dist-${{ matrix.platform.target }}
+        path: dist
+
+  sdist:
+    name: Build sdist
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: PyO3/maturin-action@v1
+      with:
+        command: sdist
+        args: --out dist --manifest-path crates/spatialchunk-python/Cargo.toml
+    - uses: actions/upload-artifact@v4
+      with:
+        name: dist-sdist
+        path: dist
+
+  publish:
+    name: Publish to PyPI
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      # for trusted publishing.
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: dist-*
+        merge-multiple: true
+        path: dist
+    - uses: pypa/gh-action-pypi-publish@release/v1
+
+  docs:
+    name: Publish the docs
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml

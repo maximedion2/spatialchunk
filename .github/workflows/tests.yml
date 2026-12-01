@@ -42,3 +42,14 @@ jobs:
         uv sync --group test --no-install-project
         uv run --no-sync maturin develop --uv
         uv run --no-sync pytest
+
+  # a single, stable check for branch protection, that passes only if all the
+  # matrix jobs did. it runs even when one of them failed (a skipped required
+  # check counts as passing).
+  tests-passed:
+    name: Run unit tests
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+    - run: test "${{ needs.test.result }}" = "success"

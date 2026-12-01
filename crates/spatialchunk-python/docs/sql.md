@@ -4,9 +4,12 @@ Queries run on [DataFusion](https://datafusion.apache.org/), so everything in
 DataFusion's [SQL reference](https://datafusion.apache.org/user-guide/sql/index.html)
 is supported: the statements, the built-in functions, and the
 [configuration settings](https://datafusion.apache.org/user-guide/configs.html),
-set with `SET` or with the `config` of the `SessionContext`. This page covers what
-spatialchunk adds on top: the geometry and geography types, the spatial
-functions, and the spatial join.
+set with `SET` or with the `config` of the `SessionContext`. On top of the formats
+DataFusion reads, zarr stores and icechunk repos can be queried as tables, see
+the `register_zarr` and `register_icechunk` methods, or
+`CREATE EXTERNAL TABLE ... STORED AS ZARR_STORE` and `STORED AS ICECHUNK_REPO`.
+This page covers what spatialchunk adds on top: the geometry and geography types,
+the spatial functions, and the spatial join.
 
 ## Geometries and geographies
 
@@ -128,9 +131,18 @@ operations whose bounds can be computed from the bounds of their inputs:
 - Casts.
 
 Any other operation, e.g. `st_transform`, still gives the right results, but
-nothing is pruned. For geoparquet files, the operand can only read a single
-column, the geometry column. For `st_dwithin`, the bounds are expanded by the
-distance.
+nothing is pruned. For `st_dwithin`, the bounds are expanded by the distance.
+
+For zarr stores and icechunk repos, the bounds of each chunk are computed from
+the 1D coordinates it spans, e.g. the latitudes and longitudes of a lat/lon grid.
+The 1D coordinates are read once, so checking a chunk against the index doesn't
+read anything, only the chunks that can match are read. An operand that reads
+other arrays, e.g. 2D coordinates, still prunes, but the arrays it reads are read
+for every chunk to compute its bounds.
+
+For geoparquet files, the bounds of the files and row groups come from the
+geoparquet metadata and the parquet statistics, so the operand can only read a
+single column, the geometry column.
 
 ### Join order
 

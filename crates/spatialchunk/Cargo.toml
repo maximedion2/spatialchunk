@@ -37,6 +37,7 @@ i_overlay = { version = "9.1.0" }
 itertools = { version = "0.14.0" }
 ndarray = { version = "0.17.1" }
 object_store = { version = "0.13.2" }
+once_cell = { version = "1.21.4" }
 proj4rs = { version = "0.3", features = ["crs-definitions", "geo-types"] }
 s2 = "0.2"
 serde_json = { version = "1.0.145" }

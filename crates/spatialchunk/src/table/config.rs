@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 #[cfg(all(feature = "icechunk", feature = "s3"))]
 use std::env;
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -245,7 +246,7 @@ pub struct IcechunkConfig {
 // The S3 connection config for an icechunk repo. This uses icechunk's own
 // `S3Options` / `S3Credentials`.
 #[cfg(all(feature = "icechunk", feature = "s3"))]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct S3IcechunkOptions {
     options: S3Options,
     credentials: S3Credentials,
@@ -254,7 +255,7 @@ pub struct S3IcechunkOptions {
 // We can create a table based on a directory with a supported zarr
 // file/folder structure, or from an icechunk repo.
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum ZarrTableUrl {
     ZarrStore {
         url: ListingTableUrl,
@@ -291,6 +292,43 @@ pub enum ZarrTableUrl {
         icechunk: IcechunkConfig,
         credentials: GcsCredentials,
     },
+}
+
+// The storage builders and credentials are left out, they can hold secrets.
+impl fmt::Debug for ZarrTableUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZarrStore { url } => f.debug_struct("ZarrStore").field("url", url).finish(),
+            #[cfg(feature = "s3")]
+            Self::S3Zarr { url, .. } => f
+                .debug_struct("S3Zarr")
+                .field("url", url)
+                .finish_non_exhaustive(),
+            #[cfg(feature = "gcs")]
+            Self::GcsZarr { url, .. } => f
+                .debug_struct("GcsZarr")
+                .field("url", url)
+                .finish_non_exhaustive(),
+            #[cfg(feature = "icechunk")]
+            Self::IcechunkRepo { url, icechunk } => f
+                .debug_struct("IcechunkRepo")
+                .field("url", url)
+                .field("icechunk", icechunk)
+                .finish(),
+            #[cfg(all(feature = "icechunk", feature = "s3"))]
+            Self::S3Icechunk { url, icechunk, .. } => f
+                .debug_struct("S3Icechunk")
+                .field("url", url)
+                .field("icechunk", icechunk)
+                .finish_non_exhaustive(),
+            #[cfg(all(feature = "icechunk", feature = "gcs"))]
+            Self::GcsIcechunk { url, icechunk, .. } => f
+                .debug_struct("GcsIcechunk")
+                .field("url", url)
+                .field("icechunk", icechunk)
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 // The local path of a file url, in the platform's format (e.g. C:\data\store
