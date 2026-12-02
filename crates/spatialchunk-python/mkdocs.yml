@@ -42,6 +42,11 @@ plugins:
             # the signatures, so the package is imported rather than parsed.
             force_inspection: true
             docstring_style: google
+            # the compiled module's signatures have no type annotations, and the
+            # constructor's arguments are documented on the class.
+            docstring_options:
+              warn_missing_types: false
+              warn_unknown_params: false
             show_root_heading: true
             show_root_full_path: false
             show_source: false
