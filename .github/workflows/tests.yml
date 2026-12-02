@@ -5,14 +5,51 @@ on:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
-    name: Run unit tests
-    runs-on: ubuntu-latest
+    name: Run tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
     - uses: actions/checkout@v4
+    # python is set up before any cargo build, so that pyo3's build script
+    # sees the same interpreter in both the rust and python steps.
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
     - uses: dtolnay/rust-toolchain@stable
-    - name: Install dependencies
+    - uses: Swatinem/rust-cache@v2
+    - uses: astral-sh/setup-uv@v6
+    # the rust tests need geos (a dev dependency), which has no simple install
+    # on windows, so windows only runs the python tests.
+    - name: Install geos (linux)
+      if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y libgeos-dev
-    - run: cargo test -p spatialchunk --features icechunk,s3,gcs
+    - name: Install geos (macos)
+      if: runner.os == 'macOS'
+      run: brew install geos
+    - name: Run rust tests
+      if: runner.os != 'Windows'
+      run: cargo test -p spatialchunk --features icechunk,s3,gcs
+    - name: Run python tests
+      working-directory: crates/spatialchunk-python
+      run: |
+        uv sync --group test --no-install-project
+        uv run --no-sync maturin develop --uv
+        uv run --no-sync pytest
+
+  # a single, stable check for branch protection, that passes only if all the
+  # matrix jobs did. it runs even when one of them failed (a skipped required
+  # check counts as passing).
+  tests-passed:
+    name: Run unit tests
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+    - run: test "${{ needs.test.result }}" = "success"

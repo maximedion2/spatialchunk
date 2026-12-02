@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 #[cfg(all(feature = "icechunk", feature = "s3"))]
 use std::env;
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -46,6 +47,7 @@ use zarrs_object_store::object_store::aws::AmazonS3Builder;
 #[cfg(feature = "gcs")]
 use zarrs_object_store::object_store::gcp::{GoogleCloudStorageBuilder, GoogleConfigKey};
 use zarrs_object_store::object_store::local::LocalFileSystem;
+use zarrs_object_store::object_store::ObjectStore;
 use zarrs_object_store::AsyncObjectStore;
 use zarrs_storage::AsyncReadableListableStorageTraits;
 
@@ -244,7 +246,7 @@ pub struct IcechunkConfig {
 // The S3 connection config for an icechunk repo. This uses icechunk's own
 // `S3Options` / `S3Credentials`.
 #[cfg(all(feature = "icechunk", feature = "s3"))]
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct S3IcechunkOptions {
     options: S3Options,
     credentials: S3Credentials,
@@ -253,7 +255,7 @@ pub struct S3IcechunkOptions {
 // We can create a table based on a directory with a supported zarr
 // file/folder structure, or from an icechunk repo.
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum ZarrTableUrl {
     ZarrStore {
         url: ListingTableUrl,
@@ -290,6 +292,51 @@ pub enum ZarrTableUrl {
         icechunk: IcechunkConfig,
         credentials: GcsCredentials,
     },
+}
+
+// The storage builders and credentials are left out, they can hold secrets.
+impl fmt::Debug for ZarrTableUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZarrStore { url } => f.debug_struct("ZarrStore").field("url", url).finish(),
+            #[cfg(feature = "s3")]
+            Self::S3Zarr { url, .. } => f
+                .debug_struct("S3Zarr")
+                .field("url", url)
+                .finish_non_exhaustive(),
+            #[cfg(feature = "gcs")]
+            Self::GcsZarr { url, .. } => f
+                .debug_struct("GcsZarr")
+                .field("url", url)
+                .finish_non_exhaustive(),
+            #[cfg(feature = "icechunk")]
+            Self::IcechunkRepo { url, icechunk } => f
+                .debug_struct("IcechunkRepo")
+                .field("url", url)
+                .field("icechunk", icechunk)
+                .finish(),
+            #[cfg(all(feature = "icechunk", feature = "s3"))]
+            Self::S3Icechunk { url, icechunk, .. } => f
+                .debug_struct("S3Icechunk")
+                .field("url", url)
+                .field("icechunk", icechunk)
+                .finish_non_exhaustive(),
+            #[cfg(all(feature = "icechunk", feature = "gcs"))]
+            Self::GcsIcechunk { url, icechunk, .. } => f
+                .debug_struct("GcsIcechunk")
+                .field("url", url)
+                .field("icechunk", icechunk)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+// The local path of a file url, in the platform's format (e.g. C:\data\store
+// on windows).
+fn local_path(url: &ListingTableUrl) -> DfResult<PathBuf> {
+    url.get_url()
+        .to_file_path()
+        .map_err(|_| DataFusionError::Execution(format!("invalid local path {}", url.get_url())))
 }
 
 // Open a read-only icechunk session on an already-constructed object
@@ -332,8 +379,8 @@ impl ZarrTableUrl {
             // this is for the case of a directory with a zarr file structure inside.
             Self::ZarrStore { url } => match url.scheme() {
                 "file" => {
-                    let path = PathBuf::from("/".to_owned() + url.prefix().as_ref());
-                    let store = AsyncObjectStore::new(LocalFileSystem::new_with_prefix(path)?);
+                    let store =
+                        AsyncObjectStore::new(LocalFileSystem::new_with_prefix(local_path(url)?)?);
                     Ok((Arc::new(store), None))
                 }
                 _ => Err(DataFusionError::Execution(format!(
@@ -362,12 +409,9 @@ impl ZarrTableUrl {
             #[cfg(feature = "icechunk")]
             Self::IcechunkRepo { url, icechunk } => {
                 let object_storage = match url.scheme() {
-                    "file" => {
-                        let path = PathBuf::from("/".to_owned() + url.prefix().as_ref());
-                        ObjectStorage::new_local_filesystem(&path)
-                            .await
-                            .map_err(|e| DataFusionError::External(Box::new(e)))?
-                    }
+                    "file" => ObjectStorage::new_local_filesystem(&local_path(url)?)
+                        .await
+                        .map_err(|e| DataFusionError::External(Box::new(e)))?,
                     _ => {
                         return Err(DataFusionError::Execution(format!(
                             "Unsupported table url scheme {} for icechunk repos",
@@ -581,7 +625,7 @@ impl ZarrUrlBuilder {
             #[cfg(feature = "gcs")]
             "gcs" => self.apply_gcs_option(option, value),
             other => Err(DataFusionError::Execution(format!(
-                "unknown or unsupported option namespace '{other}' for a zarr store"
+                "failed to resolve url: unknown or unsupported option namespace '{other}'"
             ))),
         }
     }
@@ -598,7 +642,7 @@ impl ZarrUrlBuilder {
             "secret_access_key" => self.with_s3_secret_access_key(value),
             "session_token" => self.with_s3_session_token(value),
             other => Err(DataFusionError::Execution(format!(
-                "unknown s3 option '{other}' for a zarr store"
+                "failed to resolve url: unknown s3 option '{other}'"
             ))),
         }
     }
@@ -612,7 +656,7 @@ impl ZarrUrlBuilder {
             "endpoint" => self.with_gcs_endpoint(value),
             "anonymous" => self.with_gcs_anonymous(parse_bool_option(option, value)?),
             other => Err(DataFusionError::Execution(format!(
-                "unknown gcs option '{other}' for a zarr store"
+                "failed to resolve url: unknown gcs option '{other}'"
             ))),
         }
     }
@@ -622,7 +666,7 @@ impl ZarrUrlBuilder {
         #[cfg(feature = "gcs")]
         if self.gcs.is_some() {
             return Err(DataFusionError::Execution(
-                "cannot set both s3 and gcs options on the same zarr store".into(),
+                "failed to resolve url: cannot set both s3 and gcs options".into(),
             ));
         }
         Ok(self.s3.take().unwrap_or_else(AmazonS3Builder::from_env))
@@ -633,7 +677,7 @@ impl ZarrUrlBuilder {
         #[cfg(feature = "s3")]
         if self.s3.is_some() {
             return Err(DataFusionError::Execution(
-                "cannot set both s3 and gcs options on the same zarr store".into(),
+                "failed to resolve url: cannot set both s3 and gcs options".into(),
             ));
         }
         Ok(self
@@ -742,8 +786,29 @@ impl ZarrUrlBuilder {
             #[cfg(feature = "gcs")]
             "gs" => self.build_gcs(),
             other => Err(DataFusionError::Execution(format!(
-                "unsupported url scheme '{other}' for a zarr store"
+                "failed to resolve url: unsupported url scheme '{other}'"
             ))),
+        }
+    }
+
+    // Resolve into an object store for the url's bucket, for readers that go
+    // through datafusion's object store registry. None for local urls, which
+    // datafusion reads without a registered store.
+    pub(crate) fn build_object_store(self) -> DfResult<Option<Arc<dyn ObjectStore>>> {
+        match self.build()? {
+            ZarrTableUrl::ZarrStore { .. } => Ok(None),
+            #[cfg(feature = "s3")]
+            ZarrTableUrl::S3Zarr { url, builder } => Ok(Some(Arc::new(
+                builder.with_url(url.get_url().as_str()).build()?,
+            ))),
+            #[cfg(feature = "gcs")]
+            ZarrTableUrl::GcsZarr { url, builder } => Ok(Some(Arc::new(
+                builder.with_url(url.get_url().as_str()).build()?,
+            ))),
+            #[allow(unreachable_patterns)]
+            _ => Err(DataFusionError::Internal(
+                "the zarr url builder produced an icechunk url".into(),
+            )),
         }
     }
 
@@ -752,13 +817,13 @@ impl ZarrUrlBuilder {
         #[cfg(feature = "s3")]
         if self.s3.is_some() {
             return Err(DataFusionError::Execution(
-                "s3 options were provided for a local (file) zarr store".into(),
+                "failed to resolve url: s3 options were provided for a local (file) url".into(),
             ));
         }
         #[cfg(feature = "gcs")]
         if self.gcs.is_some() {
             return Err(DataFusionError::Execution(
-                "gcs options were provided for a local (file) zarr store".into(),
+                "failed to resolve url: gcs options were provided for a local (file) url".into(),
             ));
         }
         Ok(ZarrTableUrl::ZarrStore { url: self.url })
@@ -769,7 +834,7 @@ impl ZarrUrlBuilder {
         #[cfg(feature = "gcs")]
         if self.gcs.is_some() {
             return Err(DataFusionError::Execution(
-                "gcs options were provided for an s3 zarr store".into(),
+                "failed to resolve url: gcs options were provided for an s3 url".into(),
             ));
         }
         let builder = self.s3.unwrap_or_else(AmazonS3Builder::from_env);
@@ -784,7 +849,7 @@ impl ZarrUrlBuilder {
         #[cfg(feature = "s3")]
         if self.s3.is_some() {
             return Err(DataFusionError::Execution(
-                "s3 options were provided for a gcs zarr store".into(),
+                "failed to resolve url: s3 options were provided for a gcs url".into(),
             ));
         }
         let builder = self.gcs.unwrap_or_else(GoogleCloudStorageBuilder::from_env);

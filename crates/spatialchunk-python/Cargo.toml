@@ -8,9 +8,9 @@ name = "spatialchunk_python"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.28", features = ["extension-module"] }
+pyo3 = { version = "0.28", features = ["extension-module", "abi3-py312"] }
 arrow = { workspace = true, features = ["pyarrow"] }
-spatialchunk = { workspace = true, features = ["icechunk"] }
+spatialchunk = { workspace = true, features = ["icechunk", "s3", "gcs"] }
 datafusion = { workspace = true }
-datafusion-ffi = "54.1.0"
-tokio = { workspace = true }
+futures = { version = "0.3.31" }
+tokio = { workspace = true, features = ["time"] }

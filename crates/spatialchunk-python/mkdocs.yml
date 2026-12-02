@@ -1,0 +1,52 @@
+site_name: spatialchunk
+site_url: https://maximedion2.github.io/spatialchunk/
+repo_url: https://github.com/maximedion2/spatialchunk
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+nav:
+  - Home: index.md
+  - SQL: sql.md
+  - Storage options: storage-options.md
+  - API reference: api.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - tables
+  - toc:
+      permalink: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            # the docstrings live in the compiled module, the stub only has
+            # the signatures, so the package is imported rather than parsed.
+            force_inspection: true
+            docstring_style: google
+            show_root_heading: true
+            show_root_full_path: false
+            show_source: false
+            heading_level: 2
+            members_order: alphabetical
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true

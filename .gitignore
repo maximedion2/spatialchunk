@@ -3,6 +3,9 @@ target
 
 *.so
 __pycache__/
+.venv/
+site/
+.pytest_cache/
 
 CLAUDE.md
 

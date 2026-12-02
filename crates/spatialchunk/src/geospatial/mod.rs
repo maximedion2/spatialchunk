@@ -15,11 +15,13 @@ pub(crate) mod file_source;
 pub(crate) mod geos;
 pub(crate) mod join_predicates;
 pub(crate) mod probe_pruning_expr;
+pub mod register;
 pub(crate) mod spatial_join_exec;
 pub(crate) mod spatial_join_optimizer;
 pub(crate) mod spatial_join_stream;
 pub mod udfs;
 
+pub use register::RegisterGeoParquet;
 pub use spatial_join_exec::SpatialJoinExec;
 pub use spatial_join_optimizer::SpatialJoinPhysicalOptimizer;
 pub use udfs::{
