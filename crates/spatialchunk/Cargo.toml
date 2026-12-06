@@ -12,8 +12,13 @@ rust-version = "1.94"
 [features]
 default = []
 icechunk = ["dep:zarrs_icechunk"]
-s3 = ["zarrs_object_store/aws"]
-gcs = ["zarrs_object_store/gcp"]
+s3 = [
+    "zarrs_object_store/aws",
+    "zarrs_icechunk?/s3",
+    "dep:aws-config",
+    "dep:aws-credential-types",
+]
+gcs = ["zarrs_object_store/gcp", "zarrs_icechunk?/object-store-gcs"]
 
 [dependencies]
 arrow = { workspace = true }
@@ -21,6 +26,8 @@ arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 async-stream = "0.3"
 async-trait = { version = "0.1.89" }
+aws-config = { version = "1.8", optional = true }
+aws-credential-types = { version = "1.2", optional = true }
 base64 = { version = "0.22.1" }
 bytes = { version = "1.12.1" }
 chrono = { version = "0.4.42" }
@@ -41,13 +48,13 @@ once_cell = { version = "1.21.4" }
 proj4rs = { version = "0.3", features = ["crs-definitions", "geo-types"] }
 s2 = "0.2"
 serde_json = { version = "1.0.145" }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
 tokio-test = { version = "0.4.4" }
 wkb = { version = "0.9.2" }
 wkt = "0.10"
 zarrs = { version = "0.23.13", features = ["async", "pcodec"] }
 zarrs_filesystem = { version = "0.3.0" }
-zarrs_icechunk = { version = "0.5.1", optional = true }
+zarrs_icechunk = { version = "0.5.1", optional = true, default-features = false, features = ["object-store-fs"] }
 zarrs_metadata = { version = "0.7.5" }
 zarrs_object_store = { version = "0.6.2" }
 zarrs_storage = { version = "0.4.0", features = ["async"] }

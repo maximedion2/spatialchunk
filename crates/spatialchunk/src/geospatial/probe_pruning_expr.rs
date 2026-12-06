@@ -21,7 +21,7 @@ use arrow_array::{ArrayRef, Float64Array, RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, FieldRef, Schema};
 use datafusion::common::ScalarValue;
 use datafusion::error::Result;
-use datafusion::logical_expr::ColumnarValue;
+use datafusion::logical_expr::{ColumnarValue, ScalarUDF};
 use datafusion::physical_expr::expressions::{CastExpr, Column, Literal, TryCastExpr};
 use datafusion::physical_expr::utils::collect_columns;
 use datafusion::physical_expr::ScalarFunctionExpr;
@@ -32,6 +32,7 @@ use crate::geospatial::common::constants::WKB_DATA_TYPES;
 use crate::geospatial::common::crs::geography_crs;
 use crate::geospatial::geos::raw_geo::{GeoType, RawGeo};
 use crate::geospatial::geos::IndexedBuildSide;
+use crate::geospatial::udfs::StBufferUdf;
 
 //***********************************************************************
 // A physical expression that prunes probe-side chunks against the build-side
@@ -205,6 +206,34 @@ fn is_supported(node: &Arc<dyn PhysicalExpr>, schema: &Schema) -> Result<bool> {
     }
 }
 
+// st_sector only takes points, so it can't be evaluated on its input's bounds.
+// a sector is within the buffer of its point at the same radius, so an
+// st_sector with literal arguments is bounded by that buffer instead.
+fn sector_as_buffer(
+    node: &Arc<dyn PhysicalExpr>,
+    schema: &Schema,
+) -> Result<Option<Arc<dyn PhysicalExpr>>> {
+    let Some(f) = node.downcast_ref::<ScalarFunctionExpr>() else {
+        return Ok(None);
+    };
+    let args = f.args();
+    if !f.fun().name().eq_ignore_ascii_case("st_sector")
+        || !args
+            .iter()
+            .skip(1)
+            .all(|arg| arg.downcast_ref::<Literal>().is_some())
+    {
+        return Ok(None);
+    }
+    let buffer = ScalarFunctionExpr::try_new(
+        Arc::new(ScalarUDF::from(StBufferUdf::default())),
+        args[..2].to_vec(),
+        schema,
+        Arc::new(f.config_options().clone()),
+    )?;
+    Ok(Some(Arc::new(buffer)))
+}
+
 // The bounds of a node over the values of `batch`: the [min, max] of a numeric
 // node as a 2 row batch, the `bbox_of_rect` of a geo node.
 // None if it can't be bounded. the nodes are bounded from the innermost out,
@@ -223,6 +252,9 @@ fn bounds(node: &Arc<dyn PhysicalExpr>, batch: &RecordBatch) -> Result<Option<Re
     if node.downcast_ref::<Column>().is_some() {
         let values = node.evaluate(batch)?.into_array(batch.num_rows())?;
         return bbox_of_geos(&values, &field);
+    }
+    if let Some(buffer) = sector_as_buffer(node, &schema)? {
+        return bounds(&buffer, batch);
     }
     if !is_supported(node, &schema)? {
         return Ok(None);

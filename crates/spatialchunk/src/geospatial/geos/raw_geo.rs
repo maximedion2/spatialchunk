@@ -38,7 +38,7 @@ use serde_json::Value;
 use wkb::reader::Wkb;
 use wkb::writer::{write_geometry, WriteOptions};
 
-use super::buffer::{geography_buffer, geometry_buffer, BufferStyle};
+use super::buffer::{check_geography_reach, geography_buffer, geometry_buffer, BufferStyle};
 use super::joinable_geo::{JoinableGeo, Spherical};
 use crate::geospatial::common::constants::{
     geo_err, EARTH_RADIUS_METERS, GEOGRAPHY_CRS, GEOGRAPHY_EDGES, LON_RANGE, WKB_DATA_TYPES,
@@ -49,7 +49,8 @@ use crate::geospatial::common::crs::{
 };
 use crate::geospatial::common::validation::{is_geometry_field, require_geometry};
 use crate::geospatial::common::wkb::{
-    geometry_field, line_wkb, point_at, point_wkb, wkb_at, wkb_field_like, GeoMetadata,
+    geometry_field, line_wkb, point_at, point_wkb, polygon_wkb, wkb_at, wkb_field_like,
+    GeoMetadata,
 };
 
 //*******************************************************
@@ -650,6 +651,70 @@ impl RawGeo {
         Ok(Self::from_built(builder, self.geo_type))
     }
 
+    // A circular sector around each point, null if the point is empty or any
+    // argument is null. the angles are in degrees, counter clockwise from the
+    // +x axis (east for a geography), and the radius is in the crs units for a
+    // geometry, in meters for a geography.
+    pub(crate) fn sector(
+        self,
+        radius_at: impl Fn(usize) -> Option<f64>,
+        start_at: impl Fn(usize) -> Option<f64>,
+        width_at: impl Fn(usize) -> Option<f64>,
+        points_per_degree: usize,
+    ) -> Result<Self> {
+        let mut buf = Vec::new();
+        let mut builder = BinaryBuilder::with_capacity(self.wkb.len(), 0);
+        for row in 0..self.wkb.len() {
+            let (Some((x, y)), Some(radius), Some(start), Some(width)) = (
+                point_at(&self.wkb, row)?,
+                radius_at(row),
+                start_at(row),
+                width_at(row),
+            ) else {
+                builder.append_null();
+                continue;
+            };
+            if radius.is_nan() || radius <= 0.0 {
+                return exec_err!("st_sector: the radius must be positive, got {radius}");
+            }
+            if width.is_nan() || width <= 0.0 || width > 360.0 {
+                return exec_err!("st_sector: the width must be in (0, 360], got {width}");
+            }
+            if self.geo_type.is_geography() {
+                check_geography_reach("st_sector", radius)?;
+            }
+
+            if width == 360.0 {
+                let style = BufferStyle {
+                    quad_segs: 90 * points_per_degree,
+                    ..Default::default()
+                };
+                let bytes = point_wkb(x, y)?;
+                match self.geo_type.kind {
+                    GeoKind::Geometry => geometry_buffer(&bytes, radius, &style, &mut buf)?,
+                    GeoKind::Geography => geography_buffer(&bytes, radius, &style, &mut buf)?,
+                }
+                builder.append_value(&buf);
+                continue;
+            }
+
+            // counter clockwise, so that the interior is on the left.
+            let segments = (width * points_per_degree as f64).ceil().max(1.0) as usize;
+            let mut ring = Vec::with_capacity(segments + 3);
+            ring.push((x, y));
+            for i in 0..=segments {
+                let angle = (start + width * i as f64 / segments as f64).to_radians();
+                ring.push(match self.geo_type.kind {
+                    GeoKind::Geometry => (x + radius * angle.cos(), y + radius * angle.sin()),
+                    GeoKind::Geography => sphere_destination(x, y, angle, radius),
+                });
+            }
+            ring.push((x, y));
+            builder.append_value(polygon_wkb(&ring)?);
+        }
+        Ok(Self::from_built(builder, self.geo_type))
+    }
+
     pub(crate) fn with_bbox_margin(mut self, bbox_margin: Option<f64>) -> Self {
         self.bbox_margin = bbox_margin;
         self
@@ -803,6 +868,18 @@ fn to_geography_coords(x: f64, y: f64, z: f64) -> std::result::Result<(f64, f64,
         return Err(ProjError::LatitudeOutOfRange);
     }
     Ok((shift_longitude(x), y, z))
+}
+
+// The point `distance` meters away from (lon, lat) on the sphere, towards
+// `angle` radians counter clockwise from east.
+fn sphere_destination(lon: f64, lat: f64, angle: f64, distance: f64) -> (f64, f64) {
+    let bearing = std::f64::consts::FRAC_PI_2 - angle;
+    let delta = distance / EARTH_RADIUS_METERS;
+    let (lat1, lon1) = (lat.to_radians(), lon.to_radians());
+    let lat2 = (lat1.sin() * delta.cos() + lat1.cos() * delta.sin() * bearing.cos()).asin();
+    let lon2 = lon1
+        + (bearing.sin() * delta.sin() * lat1.cos()).atan2(delta.cos() - lat1.sin() * lat2.sin());
+    (shift_longitude(lon2.to_degrees()), lat2.to_degrees())
 }
 
 // Applies `f` to every vertex of every 2D geo, into a Binary array.

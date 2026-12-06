@@ -50,8 +50,9 @@ impl RegisterGeoParquet for SessionContext {
         options: Option<&HashMap<String, String>>,
     ) -> DfResult<()> {
         let table_url = ListingTableUrl::parse(path)?;
-        if let Some(store) =
-            ZarrUrlBuilder::try_new(table_url.clone(), options)?.build_object_store()?
+        if let Some(store) = ZarrUrlBuilder::try_new(table_url.clone(), options)?
+            .build_object_store()
+            .await?
         {
             self.register_object_store(table_url.object_store().as_ref(), store);
         }

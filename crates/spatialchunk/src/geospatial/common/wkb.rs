@@ -17,7 +17,7 @@ use arrow_array::{Array, ArrayRef, BinaryArray, BinaryViewArray};
 use arrow_schema::{DataType, Field, FieldRef};
 use datafusion::common::{exec_datafusion_err, exec_err, Result};
 use geo_traits::{CoordTrait, GeometryTrait, GeometryType, PointTrait};
-use geo_types::{LineString, Point};
+use geo_types::{LineString, Point, Polygon};
 use serde_json::{Map, Value};
 use wkb::reader::Wkb;
 use wkb::writer::{write_geometry, WriteOptions};
@@ -157,7 +157,11 @@ pub(crate) fn line_wkb(points: &[(f64, f64)]) -> Result<Vec<u8>> {
     to_wkb(&LineString::from(points.to_vec()))
 }
 
-fn to_wkb(geom: &impl GeometryTrait<T = f64>) -> Result<Vec<u8>> {
+pub(crate) fn polygon_wkb(ring: &[(f64, f64)]) -> Result<Vec<u8>> {
+    to_wkb(&Polygon::new(LineString::from(ring.to_vec()), Vec::new()))
+}
+
+fn to_wkb(geom:&impl GeometryTrait<T = f64>) -> Result<Vec<u8>> {
     let mut wkb = Vec::new();
     write_geometry(&mut wkb, geom, &WriteOptions::default())
         .map_err(|e| exec_datafusion_err!("{e}"))?;

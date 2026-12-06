@@ -10,6 +10,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#[cfg(feature = "s3")]
+pub(crate) mod aws;
 pub(crate) mod config;
 pub mod register;
 pub(crate) mod scanner;
