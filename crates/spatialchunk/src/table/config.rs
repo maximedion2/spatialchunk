@@ -44,9 +44,6 @@ use zarrs_metadata::ArrayMetadata;
 // zarrs_object_store's AsyncObjectStore.
 #[cfg(feature = "s3")]
 use zarrs_object_store::object_store::aws::AmazonS3Builder;
-
-#[cfg(feature = "s3")]
-use super::aws::with_aws_defaults;
 #[cfg(feature = "gcs")]
 use zarrs_object_store::object_store::gcp::{GoogleCloudStorageBuilder, GoogleConfigKey};
 use zarrs_object_store::object_store::local::LocalFileSystem;
@@ -54,6 +51,8 @@ use zarrs_object_store::object_store::ObjectStore;
 use zarrs_object_store::AsyncObjectStore;
 use zarrs_storage::AsyncReadableListableStorageTraits;
 
+#[cfg(feature = "s3")]
+use super::aws::with_aws_defaults;
 use crate::zarr_store_opener::util::NumElements;
 use crate::zarr_store_opener::zarr_store_interface::{
     arrow_type, is_1d_coordinate_from_meta, DataTransformer,
@@ -1097,7 +1096,6 @@ impl IcechunkUrlBuilder {
         self.s3 = Some(b);
         Ok(self)
     }
-
 
     #[cfg(feature = "s3")]
     pub fn with_s3_force_path_style(mut self, force_path_style: bool) -> DfResult<Self> {

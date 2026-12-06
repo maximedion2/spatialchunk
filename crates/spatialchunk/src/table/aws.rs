@@ -32,7 +32,10 @@ const EXPIRY_MARGIN: Duration = Duration::from_secs(300);
 // that weren't set explicitly, or from env vars, from the aws sdk's default
 // chains, so they're resolved like the aws cli does.
 pub(crate) async fn with_aws_defaults(mut builder: AmazonS3Builder) -> AmazonS3Builder {
-    if builder.get_config_value(&AmazonS3ConfigKey::Region).is_none() {
+    if builder
+        .get_config_value(&AmazonS3ConfigKey::Region)
+        .is_none()
+    {
         if let Some(region) = region::default_provider().region().await {
             builder = builder.with_region(region.to_string());
         }
@@ -81,12 +84,14 @@ impl CredentialProvider for AwsSdkCredentials {
             }
         }
 
-        let credentials = self.provider.provide_credentials().await.map_err(|e| {
-            ObjectStoreError::Generic {
-                store: "S3",
-                source: Box::new(e),
-            }
-        })?;
+        let credentials =
+            self.provider
+                .provide_credentials()
+                .await
+                .map_err(|e| ObjectStoreError::Generic {
+                    store: "S3",
+                    source: Box::new(e),
+                })?;
         let credential = Arc::new(AwsCredential {
             key_id: credentials.access_key_id().to_string(),
             secret_key: credentials.secret_access_key().to_string(),

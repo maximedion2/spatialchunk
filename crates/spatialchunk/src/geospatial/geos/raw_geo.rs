@@ -49,8 +49,7 @@ use crate::geospatial::common::crs::{
 };
 use crate::geospatial::common::validation::{is_geometry_field, require_geometry};
 use crate::geospatial::common::wkb::{
-    geometry_field, line_wkb, point_at, point_wkb, polygon_wkb, wkb_at, wkb_field_like,
-    GeoMetadata,
+    geometry_field, line_wkb, point_at, point_wkb, polygon_wkb, wkb_at, wkb_field_like, GeoMetadata,
 };
 
 //*******************************************************

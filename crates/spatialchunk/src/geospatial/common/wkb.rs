@@ -161,7 +161,7 @@ pub(crate) fn polygon_wkb(ring: &[(f64, f64)]) -> Result<Vec<u8>> {
     to_wkb(&Polygon::new(LineString::from(ring.to_vec()), Vec::new()))
 }
 
-fn to_wkb(geom:&impl GeometryTrait<T = f64>) -> Result<Vec<u8>> {
+fn to_wkb(geom: &impl GeometryTrait<T = f64>) -> Result<Vec<u8>> {
     let mut wkb = Vec::new();
     write_geometry(&mut wkb, geom, &WriteOptions::default())
         .map_err(|e| exec_datafusion_err!("{e}"))?;
