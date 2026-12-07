@@ -11,8 +11,6 @@
 // limitations under the License.
 
 use std::collections::HashMap;
-#[cfg(all(feature = "icechunk", feature = "s3"))]
-use std::env;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -34,8 +32,10 @@ use zarrs_icechunk::icechunk::config::{GcsBearerCredential, GcsCredentials, GcsS
 use zarrs_icechunk::icechunk::config::{
     S3ChecksumAlgorithm, S3Credentials, S3Options, S3StaticCredentials,
 };
+#[cfg(all(feature = "icechunk", feature = "s3"))]
+use zarrs_icechunk::icechunk::new_s3_storage;
 #[cfg(feature = "icechunk")]
-use zarrs_icechunk::icechunk::{ObjectStorage, Repository};
+use zarrs_icechunk::icechunk::{ObjectStorage, Repository, Storage};
 #[cfg(feature = "icechunk")]
 use zarrs_icechunk::AsyncIcechunkStore;
 use zarrs_metadata::ArrayMetadata;
@@ -51,6 +51,8 @@ use zarrs_object_store::object_store::ObjectStore;
 use zarrs_object_store::AsyncObjectStore;
 use zarrs_storage::AsyncReadableListableStorageTraits;
 
+#[cfg(feature = "s3")]
+use super::aws::with_aws_defaults;
 use crate::zarr_store_opener::util::NumElements;
 use crate::zarr_store_opener::zarr_store_interface::{
     arrow_type, is_1d_coordinate_from_meta, DataTransformer,
@@ -344,10 +346,10 @@ fn local_path(url: &ListingTableUrl) -> DfResult<PathBuf> {
 // by every icechunk-backed variant.
 #[cfg(feature = "icechunk")]
 async fn open_icechunk_session(
-    object_storage: ObjectStorage,
+    storage: Arc<dyn Storage + Send + Sync>,
     icechunk: &IcechunkConfig,
 ) -> DfResult<Arc<dyn AsyncReadableListableStorageTraits + Unpin + Send>> {
-    let repo = Repository::open(Arc::new(object_storage))
+    let repo = Repository::open(storage)
         .config(icechunk.repo_config.clone())
         .execute()
         .await
@@ -392,7 +394,10 @@ impl ZarrTableUrl {
             // a zarr store on s3, with a user-configured object-store builder.
             #[cfg(feature = "s3")]
             Self::S3Zarr { url, builder } => {
-                let store = builder.clone().with_url(url.get_url().as_str()).build()?;
+                let store = with_aws_defaults(builder.clone())
+                    .await
+                    .with_url(url.get_url().as_str())
+                    .build()?;
                 let store = AsyncObjectStore::new(store);
                 Ok((Arc::new(store), Some(url.prefix().to_string())))
             }
@@ -420,13 +425,13 @@ impl ZarrTableUrl {
                     }
                 };
                 Ok((
-                    open_icechunk_session(object_storage, icechunk).await?,
+                    open_icechunk_session(Arc::new(object_storage), icechunk).await?,
                     icechunk.group.clone(),
                 ))
             }
 
-            // an icechunk repo on s3, with user-configured icechunk `S3Options` /
-            // `S3Credentials`.
+            // an icechunk repo on s3, through icechunk's aws sdk storage, which
+            // resolves default credentials and region like the aws cli.
             #[cfg(all(feature = "icechunk", feature = "s3"))]
             Self::S3Icechunk { url, icechunk, s3 } => {
                 let bucket = url
@@ -436,28 +441,19 @@ impl ZarrTableUrl {
                     .trim_end_matches("/")
                     .to_string();
 
-                // start from the user-provided options, falling back to the
-                // AWS_DEFAULT_REGION env var when no region was set explicitly.
-                let mut options = s3.options.clone();
-                if options.region.is_none() {
-                    if let Ok(region) = env::var("AWS_DEFAULT_REGION") {
-                        options = options.with_region(region);
-                    }
-                }
-
-                let object_storage = ObjectStorage::new_s3(
+                let storage = new_s3_storage(
+                    s3.options.clone(),
                     bucket,
                     Some(url.prefix().as_ref().to_string()),
                     Some(s3.credentials.clone()),
-                    Some(options),
                     Vec::new(),
                     Vec::new(),
+                    None,
                 )
-                .await
                 .map_err(|e| DataFusionError::External(Box::new(e)))?;
 
                 Ok((
-                    open_icechunk_session(object_storage, icechunk).await?,
+                    open_icechunk_session(storage, icechunk).await?,
                     icechunk.group.clone(),
                 ))
             }
@@ -487,7 +483,7 @@ impl ZarrTableUrl {
                 .map_err(|e| DataFusionError::External(Box::new(e)))?;
 
                 Ok((
-                    open_icechunk_session(object_storage, icechunk).await?,
+                    open_icechunk_session(Arc::new(object_storage), icechunk).await?,
                     icechunk.group.clone(),
                 ))
             }
@@ -794,12 +790,15 @@ impl ZarrUrlBuilder {
     // Resolve into an object store for the url's bucket, for readers that go
     // through datafusion's object store registry. None for local urls, which
     // datafusion reads without a registered store.
-    pub(crate) fn build_object_store(self) -> DfResult<Option<Arc<dyn ObjectStore>>> {
+    pub(crate) async fn build_object_store(self) -> DfResult<Option<Arc<dyn ObjectStore>>> {
         match self.build()? {
             ZarrTableUrl::ZarrStore { .. } => Ok(None),
             #[cfg(feature = "s3")]
             ZarrTableUrl::S3Zarr { url, builder } => Ok(Some(Arc::new(
-                builder.with_url(url.get_url().as_str()).build()?,
+                with_aws_defaults(builder)
+                    .await
+                    .with_url(url.get_url().as_str())
+                    .build()?,
             ))),
             #[cfg(feature = "gcs")]
             ZarrTableUrl::GcsZarr { url, builder } => Ok(Some(Arc::new(
@@ -1036,7 +1035,6 @@ impl IcechunkUrlBuilder {
         match option {
             "region" => self.with_s3_region(value),
             "endpoint" => self.with_s3_endpoint(value),
-            "allow_http" => self.with_s3_allow_http(parse_bool_option(option, value)?),
             "force_path_style" => self.with_s3_force_path_style(parse_bool_option(option, value)?),
             "anonymous" => self.with_s3_anonymous(parse_bool_option(option, value)?),
             "requester_pays" => self.with_s3_requester_pays(parse_bool_option(option, value)?),
@@ -1100,14 +1098,6 @@ impl IcechunkUrlBuilder {
     }
 
     #[cfg(feature = "s3")]
-    pub fn with_s3_allow_http(mut self, allow_http: bool) -> DfResult<Self> {
-        let mut b = self.take_s3()?;
-        b.options = b.options.with_allow_http(allow_http);
-        self.s3 = Some(b);
-        Ok(self)
-    }
-
-    #[cfg(feature = "s3")]
     pub fn with_s3_force_path_style(mut self, force_path_style: bool) -> DfResult<Self> {
         let mut b = self.take_s3()?;
         b.options = b.options.with_force_path_style(force_path_style);
@@ -1119,9 +1109,6 @@ impl IcechunkUrlBuilder {
     pub fn with_s3_anonymous(mut self, anonymous: bool) -> DfResult<Self> {
         let mut b = self.take_s3()?;
         b.anonymous = anonymous;
-        // icechunk applies `S3Options::anonymous` after the credentials, so it
-        // must agree with `S3Credentials::Anonymous` or it overrides it.
-        b.options = b.options.with_anonymous(anonymous);
         self.s3 = Some(b);
         Ok(self)
     }

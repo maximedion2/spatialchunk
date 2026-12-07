@@ -361,6 +361,8 @@ pub(crate) fn geography_buffer(
     if tol > 0.0 {
         densify_geometry(&mut geom, &project, tol).map_err(proj_err)?;
     }
+    let extent = max_distance_meters(&mut geom, center);
+    check_geography_reach("st_buffer", extent + radius.max(0.0))?;
     geom.transform_coordinates(&mut |x, y, z| transform_point(&lonlat, &aeqd, x, y, z))
         .map_err(proj_err)?;
 
@@ -378,6 +380,33 @@ pub(crate) fn geography_buffer(
         .map_err(proj_err)?;
     buf.clear();
     write_geometry(buf, &buffered, &opts).map_err(|e| exec_datafusion_err!("{e}"))
+}
+
+// The azimuthal equidistant projection that geographies are built in is only
+// one to one within half the earth's circumference of its center, and becomes
+// numerically unstable close to it, hence the margin.
+const MAX_GEOGRAPHY_REACH_METERS: f64 = 0.99 * PI * EARTH_RADIUS_METERS;
+
+// Errors when a geography built around a center would extend `reach` meters
+// or more from it.
+pub(crate) fn check_geography_reach(udf_name: &str, reach: f64) -> Result<()> {
+    if reach >= MAX_GEOGRAPHY_REACH_METERS {
+        return exec_err!(
+            "{udf_name}: a geography can't extend more than half the earth's \
+             circumference (~20,000 km) from its center"
+        );
+    }
+    Ok(())
+}
+
+// The great circle distance in meters from `center` to the farthest vertex.
+fn max_distance_meters(geom: &mut Geometry<f64>, center: LatLng) -> f64 {
+    let mut max = 0.0_f64;
+    let _ = geom.transform_coordinates(&mut |x, y, z| {
+        max = max.max(center.distance(&LatLng::from_degrees(y, x)).rad());
+        Ok((x, y, z))
+    });
+    max * EARTH_RADIUS_METERS
 }
 
 // The normalized mean of the vertices as unit vectors, or the first vertex if

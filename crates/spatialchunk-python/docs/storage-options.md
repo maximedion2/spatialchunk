@@ -25,7 +25,7 @@ can be set, and no options are accepted for local paths.
 |---|---|---|---|
 | `s3.region` | ✓ | ✓ | The bucket's region, e.g. `us-east-1`. |
 | `s3.endpoint` | ✓ | ✓ | A custom endpoint url, for S3 compatible stores (e.g. MinIO). |
-| `s3.allow_http` | ✓ | ✓ | Allow non-TLS (`http://`) connections. |
+| `s3.allow_http` | ✓ | | Allow non-TLS (`http://`) connections. |
 | `s3.force_path_style` | ✓ | ✓ | Use path-style urls (`endpoint/bucket/key`) instead of virtual-hosted-style urls (`bucket.endpoint/key`). |
 | `s3.anonymous` | ✓ | ✓ | Don't sign requests, for public buckets. |
 | `s3.access_key_id` | ✓ | ✓ | The access key id. |
@@ -52,11 +52,11 @@ A single credential source should be set: either `*.anonymous`, or the credentia
 options (e.g. `s3.access_key_id` with `s3.secret_access_key`, or one of the
 `gcs.*` credential options).
 
-When no credentials are set, they're read from the environment, e.g.
-`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for S3, or
-`GOOGLE_APPLICATION_CREDENTIALS` for GCS. For zarr stores and geoparquet files,
-the other options are also read from the environment when they're not set (e.g.
-`AWS_REGION`). For icechunk repos, only the region is, from `AWS_DEFAULT_REGION`.
+On S3, the credentials and region that aren't set are looked up like the AWS
+CLI does: from the environment (e.g. `AWS_ACCESS_KEY_ID`, `AWS_REGION`), then
+from the profile named by `AWS_PROFILE` (or the `default` profile), including
+SSO profiles. On GCS, they're read from the environment, e.g.
+`GOOGLE_APPLICATION_CREDENTIALS`.
 
 ## Geoparquet
 

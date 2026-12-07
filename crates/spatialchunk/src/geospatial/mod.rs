@@ -27,8 +27,8 @@ pub use spatial_join_optimizer::SpatialJoinPhysicalOptimizer;
 pub use udfs::{
     ShiftLongitudeUdf, StAreaUdf, StBufferUdf, StContainsUdf, StCoveredByUdf, StCoversUdf,
     StDWithinUdf, StDistanceUdf, StGeomFromWkbUdf, StGeomFromWktUdf, StIntersectsUdf,
-    StMakeLineUdf, StPointUdf, StSetCrsUdf, StShiftLongitudeUdf, StToGeographyUdf, StTouchesUdf,
-    StTransformUdf, StWithinUdf,
+    StMakeLineUdf, StPointUdf, StSectorUdf, StSetCrsUdf, StShiftLongitudeUdf, StToGeographyUdf,
+    StTouchesUdf, StTransformUdf, StWithinUdf,
 };
 
 // #[cfg(test)]

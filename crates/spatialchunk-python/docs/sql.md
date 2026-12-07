@@ -65,11 +65,30 @@ SELECT st_togeography(st_point(lon, lat, 'EPSG:4326')) AS location FROM era5
 | `st_area(geo)` | ✓ | ✓ | The area, as a `Float64`. |
 | `st_distance(geo, geo)` | ✓ | ✓ | The minimum distance between two geos, as a `Float64`. |
 | `st_buffer(geo, radius [, style])` | ✓ | ✓ | The polygon covering every point within `radius` of the geo. |
+| `st_sector(point, radius, start, width [, points_per_degree])` | ✓ | ✓ | The circular sector around a point, from `start` to `start + width` degrees. |
 
 The `style` of `st_buffer` is either an integer, the number of segments per
 quarter circle, or a [PostGIS style string](https://postgis.net/docs/ST_Buffer.html),
 with the `quad_segs`, `endcap`, `join`, `mitre_limit` and `side` parameters, e.g.
 `'quad_segs=4 endcap=flat'`.
+
+For a geography, `st_buffer` and `st_sector` can't extend more than about half
+the earth's circumference (~20,000 km) from the geography's center, a larger
+radius is an error.
+
+`st_sector(point, radius, start, width [, points_per_degree])` is the circular
+sector around a point, a "pie slice", from `start` to `start + width` degrees,
+with `width` in (0, 360]. The angles are counter clockwise from the +x axis,
+east for a geography, so `start` 90 points north. `points_per_degree`, an
+integer literal, 10 by default, sets how many points approximate the arc. The
+geo must be a point, any other geometry is an error. The sectors around points,
+numbered, can be built with `generate_series`:
+
+```sql
+SELECT p.name, s.value AS slice, st_sector(p.geo, 10000, s.value * 10, 10) AS sector
+FROM points p
+CROSS JOIN generate_series(0, 35) AS s
+```
 
 ## Spatial predicates
 
@@ -126,7 +145,7 @@ operations whose bounds can be computed from the bounds of their inputs:
 - A geometry or geography column.
 - `st_point(x, y [, crs])`, where `x` and `y` can be any numeric expression of a
   single column each, e.g. `shiftlongitude(lon)`.
-- `st_setcrs` and `st_buffer`, with literal arguments other than the geo.
+- `st_setcrs`, `st_buffer` and `st_sector`, with literal arguments other than the geo.
 - `st_togeography`, of a geometry in `EPSG:4326` or of a geography.
 - Casts.
 

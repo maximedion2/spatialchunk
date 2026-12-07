@@ -31,7 +31,7 @@ mod session {
     use crate::geospatial::{
         ShiftLongitudeUdf, SpatialJoinPhysicalOptimizer, StAreaUdf, StBufferUdf, StContainsUdf,
         StCoveredByUdf, StCoversUdf, StDWithinUdf, StDistanceUdf, StGeomFromWkbUdf,
-        StGeomFromWktUdf, StIntersectsUdf, StMakeLineUdf, StPointUdf, StSetCrsUdf,
+        StGeomFromWktUdf, StIntersectsUdf, StMakeLineUdf, StPointUdf, StSectorUdf, StSetCrsUdf,
         StShiftLongitudeUdf, StToGeographyUdf, StTouchesUdf, StTransformUdf, StWithinUdf,
     };
     use crate::table::ZarrTableFactory;
@@ -85,6 +85,7 @@ mod session {
         ctx.register_udf(ScalarUDF::from(StIntersectsUdf::default()));
         ctx.register_udf(ScalarUDF::from(StMakeLineUdf::default()));
         ctx.register_udf(ScalarUDF::from(StPointUdf::default()));
+        ctx.register_udf(ScalarUDF::from(StSectorUdf::default()));
         ctx.register_udf(ScalarUDF::from(StSetCrsUdf::default()));
         ctx.register_udf(ScalarUDF::from(ShiftLongitudeUdf::default()));
         ctx.register_udf(ScalarUDF::from(StShiftLongitudeUdf::default()));
