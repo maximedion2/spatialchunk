@@ -32,7 +32,13 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y libgeos-dev
     - name: Install geos (macos)
       if: runner.os == 'macOS'
-      run: brew install geos
+      # pkg-config gives homebrew's versioned path, which a cached build of
+      # geos-sys keeps after homebrew upgrades geos, so the versionless path is
+      # used instead. a new version also makes geos-sys's build script rerun.
+      run: |
+        brew install geos
+        echo "GEOS_LIB_DIR=$(brew --prefix geos)/lib" >> "$GITHUB_ENV"
+        echo "GEOS_VERSION=$(geos-config --version)" >> "$GITHUB_ENV"
     - name: Run rust tests
       if: runner.os != 'Windows'
       run: cargo test -p spatialchunk --features icechunk,s3,gcs
