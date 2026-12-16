@@ -72,3 +72,8 @@ def test_st_within_join(icechunk_repo):
     expected = [float(i * 9 + j) for i in range(1, 5) for j in range(1, 5)]
     expected += [float(i * 9 + j) for i in range(5, 9) for j in range(5, 9)]
     assert sorted(result["data"]) == sorted(expected)
+
+
+def test_spatialchunk_options():
+    ctx = SessionContext(config={"spatialchunk.prefer_spatial_join": "true"})
+    ctx.sql("SET spatialchunk.prefer_spatial_join = false")

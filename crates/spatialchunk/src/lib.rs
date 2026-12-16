@@ -21,15 +21,15 @@ pub use session::{zarr_session_context, zarr_session_context_with_config};
 mod session {
     use std::sync::Arc;
 
-    use datafusion::error::{DataFusionError, Result};
+    use datafusion::error::Result;
     use datafusion::execution::SessionStateBuilder;
     use datafusion::logical_expr::ScalarUDF;
-    use datafusion::physical_optimizer::optimizer::PhysicalOptimizer;
     use datafusion::prelude::{SessionConfig, SessionContext};
 
     use crate::geospatial::file_source::geoparquet_file_source::GeoParquetFormatFactory;
+    use crate::geospatial::logical::{SpatialJoinQueryPlanner, SpatialJoinRule};
     use crate::geospatial::{
-        ShiftLongitudeUdf, SpatialJoinPhysicalOptimizer, StAreaUdf, StBufferUdf, StContainsUdf,
+        ShiftLongitudeUdf, SpatialchunkOptions, StAreaUdf, StBufferUdf, StContainsUdf,
         StCoveredByUdf, StCoversUdf, StDWithinUdf, StDistanceUdf, StGeomFromWkbUdf,
         StGeomFromWktUdf, StIntersectsUdf, StMakeLineUdf, StPointUdf, StSectorUdf, StSetCrsUdf,
         StShiftLongitudeUdf, StToGeographyUdf, StTouchesUdf, StTransformUdf, StWithinUdf,
@@ -43,23 +43,23 @@ mod session {
     }
 
     /// Same as [`zarr_session_context`], starting from the given config.
-    pub fn zarr_session_context_with_config(config: SessionConfig) -> Result<SessionContext> {
-        // the spatial join must replace the nested loop join before the
-        // post-phase filter pushdown runs, since that's where the join creates
-        // and pushes its dynamic filter.
-        let mut rules = PhysicalOptimizer::new().rules;
-        let post_pushdown = rules
-            .iter()
-            .position(|rule| rule.name() == "FilterPushdown(Post)")
-            .ok_or_else(|| {
-                DataFusionError::Internal("post-phase filter pushdown rule not found".into())
-            })?;
-        rules.insert(post_pushdown, Arc::new(SpatialJoinPhysicalOptimizer));
+    pub fn zarr_session_context_with_config(mut config: SessionConfig) -> Result<SessionContext> {
+        if config
+            .options()
+            .extensions
+            .get::<SpatialchunkOptions>()
+            .is_none()
+        {
+            config = config.with_option_extension(SpatialchunkOptions::default());
+        }
 
+        // appended, so that the filter and projection pushdowns have already run
+        // when the spatial joins are planned.
         let mut state = SessionStateBuilder::new()
             .with_config(config)
             .with_default_features()
-            .with_physical_optimizer_rules(rules)
+            .with_optimizer_rule(Arc::new(SpatialJoinRule))
+            .with_query_planner(Arc::new(SpatialJoinQueryPlanner))
             .build();
         // replaces the vanilla parquet format (same extension), so that STORED
         // AS PARQUET reads geoparquet. plain parquet files read as before.
@@ -95,6 +95,23 @@ mod session {
         ctx.register_udf(ScalarUDF::from(StWithinUdf::default()));
 
         Ok(ctx)
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::zarr_session_context;
+    use crate::geospatial::SpatialchunkOptions;
+
+    #[test]
+    fn test_session_registers_options() {
+        let ctx = zarr_session_context().unwrap();
+        assert!(ctx
+            .state()
+            .config_options()
+            .extensions
+            .get::<SpatialchunkOptions>()
+            .is_some());
     }
 }
 

@@ -63,7 +63,7 @@ use crate::geospatial::common::constants::{
 use crate::geospatial::common::wkb::GeoMetadata;
 use crate::geospatial::geos::raw_geo::RawGeo;
 use crate::geospatial::join_predicates::SpatialRelationType;
-use crate::geospatial::spatial_join_optimizer::literal_f64;
+use crate::geospatial::logical::literal_f64;
 use crate::zarr_store_opener::zarr_store_interface::SpatialPruningExpr;
 
 // ------------------------------------------------------------------------

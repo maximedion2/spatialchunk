@@ -144,18 +144,11 @@ impl InnerSpatialJoinStream {
         };
 
         let build = self.build_side()?;
-        let (probe_matched, build_matched) = build
-            .traverse_with_refinement(
-                probe_rects,
-                probe_ids,
-                probe_geo_array,
-                &self.predicate.relation_type,
-                BUILD_SIDE_JOIN_SIDE,
-            )
-            .map_err(|e| DataFusionError::External(Box::new(e)))?;
+        let (probe_matched, build_matched) = build.traverse(probe_rects, probe_ids);
 
-        // Apply the optional non-spatial filter to the matched pairs.
-        let (probe_kept, build_kept) = if let Some(filter) = &self.filter {
+        // The non-spatial filter is applied to the candidate pairs before the
+        // spatial predicate, which is usually much more expensive to evaluate.
+        let (probe_filtered, build_filtered) = if let Some(filter) = &self.filter {
             let matched: Vec<Pair> = build_matched
                 .iter()
                 .zip(probe_matched.iter())
@@ -189,6 +182,16 @@ impl InnerSpatialJoinStream {
         } else {
             (probe_matched, build_matched)
         };
+
+        let (probe_kept, build_kept) = build
+            .refine_matches(
+                probe_filtered,
+                build_filtered,
+                probe_geo_array,
+                &self.predicate.relation_type,
+                BUILD_SIDE_JOIN_SIDE,
+            )
+            .map_err(|e| DataFusionError::External(Box::new(e)))?;
 
         build.mark_visited(&build_kept);
 

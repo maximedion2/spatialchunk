@@ -304,6 +304,13 @@ impl ExecutionPlan for SpatialJoinExec {
         vec![false, false]
     }
 
+    // any partitioning works on both sides: the build side's partitions are all
+    // read to build the index. only the probe side is split up, to run the join
+    // in parallel.
+    fn benefits_from_input_partitioning(&self) -> Vec<bool> {
+        vec![false, true]
+    }
+
     fn children(&self) -> Vec<&Arc<dyn ExecutionPlan>> {
         vec![&self.left, &self.right]
     }

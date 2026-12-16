@@ -205,6 +205,7 @@ impl IndexedBuildSide {
         (probe_out, build_out)
     }
 
+    #[cfg(test)]
     pub(crate) fn traverse_with_refinement(
         &self,
         probe_rects: Vec<Rect<f32>>,
@@ -213,9 +214,26 @@ impl IndexedBuildSide {
         predicate: &SpatialRelationType,
         side: JoinSide,
     ) -> Result<(Vec<usize>, Vec<usize>), GeoError> {
-        // First find build side - probe side pairs to check
         let (probe_matched, build_matched) = self.traverse(probe_rects, probe_ids);
+        self.refine_matches(
+            probe_matched,
+            build_matched,
+            probe_geo_array,
+            predicate,
+            side,
+        )
+    }
 
+    // Keeps the (probe_ids, build_geo_ids) pairs, e.g. from `traverse`, whose
+    // geos pass the predicate.
+    pub(crate) fn refine_matches(
+        &self,
+        probe_matched: Vec<usize>,
+        build_matched: Vec<usize>,
+        probe_geo_array: &ArrayRef,
+        predicate: &SpatialRelationType,
+        side: JoinSide,
+    ) -> Result<(Vec<usize>, Vec<usize>), GeoError> {
         match &self.joinable_geos {
             BuildGeos::Planar(cache) => self.refine(
                 cache,

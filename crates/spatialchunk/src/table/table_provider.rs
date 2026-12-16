@@ -184,9 +184,9 @@ mod table_provider_tests {
     use crate::geospatial::file_source::geoparquet_file_source::GeoParquetFormatFactory;
     use crate::geospatial::test_utils::{wkt_to_wkb, write_geoparquet_covering};
     use crate::geospatial::udfs::st_point::StPointUdf;
+    use crate::geospatial::logical::{SpatialJoinQueryPlanner, SpatialJoinRule};
     use crate::geospatial::{
-        SpatialJoinPhysicalOptimizer, StDWithinUdf, StGeomFromWkbUdf, StGeomFromWktUdf,
-        StIntersectsUdf, StWithinUdf,
+        StDWithinUdf, StGeomFromWkbUdf, StGeomFromWktUdf, StIntersectsUdf, StWithinUdf,
     };
     #[cfg(feature = "icechunk")]
     use crate::table::config::IcechunkVersion;
@@ -692,7 +692,8 @@ mod table_provider_tests {
 
         let state = SessionStateBuilder::new()
             .with_default_features()
-            .with_physical_optimizer_rule(Arc::new(SpatialJoinPhysicalOptimizer))
+            .with_optimizer_rule(Arc::new(SpatialJoinRule))
+            .with_query_planner(Arc::new(SpatialJoinQueryPlanner))
             .build();
         let session = SessionContext::new_with_state(state);
         session.register_udf(ScalarUDF::from(StWithinUdf::default()));
@@ -776,7 +777,8 @@ mod table_provider_tests {
 
         let state = SessionStateBuilder::new()
             .with_default_features()
-            .with_physical_optimizer_rule(Arc::new(SpatialJoinPhysicalOptimizer))
+            .with_optimizer_rule(Arc::new(SpatialJoinRule))
+            .with_query_planner(Arc::new(SpatialJoinQueryPlanner))
             .build();
         let session = SessionContext::new_with_state(state);
         session.register_udf(ScalarUDF::from(StWithinUdf::default()));
@@ -819,7 +821,8 @@ mod table_provider_tests {
 
         let state = SessionStateBuilder::new()
             .with_default_features()
-            .with_physical_optimizer_rule(Arc::new(SpatialJoinPhysicalOptimizer))
+            .with_optimizer_rule(Arc::new(SpatialJoinRule))
+            .with_query_planner(Arc::new(SpatialJoinQueryPlanner))
             .build();
         let session = SessionContext::new_with_state(state);
         session.register_udf(ScalarUDF::from(StDWithinUdf::default()));
@@ -881,7 +884,8 @@ mod table_provider_tests {
 
         let mut state = SessionStateBuilder::new()
             .with_default_features()
-            .with_physical_optimizer_rule(Arc::new(SpatialJoinPhysicalOptimizer))
+            .with_optimizer_rule(Arc::new(SpatialJoinRule))
+            .with_query_planner(Arc::new(SpatialJoinQueryPlanner))
             .build();
         state
             .register_file_format(Arc::new(GeoParquetFormatFactory::default()), true)
