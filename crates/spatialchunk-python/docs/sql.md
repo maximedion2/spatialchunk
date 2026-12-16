@@ -120,16 +120,32 @@ GROUP BY c.name
 
 A join runs as a spatial join when:
 
+- It's an inner, left or right join.
 - It's joined on one of the spatial predicates, with each operand referencing
   only one side of the join (in either order).
 - It has no equality condition. With one, e.g. `ON a.id = b.id AND st_within(...)`,
   DataFusion runs a hash join on the equality, and the spatial predicate is
-  applied as a filter. Other conditions in the `ON` clause are fine, they're
-  applied as a filter on the matches.
+  applied as a filter, unless `spatialchunk.prefer_spatial_join` is set (see
+  below). Other conditions in the `ON` clause are fine, they're applied as a
+  filter on the matches.
 - For `st_dwithin`, the distance is a literal.
 
-The index is built from the left side of the join, and the right side is matched
-against it, so the smaller side should be on the left.
+The index is built from one side, the left one unless the sides are swapped (see
+[Join order](#join-order)), and the other side is matched against it.
+
+### Equality conditions
+
+A hash join is usually the better choice when the equality alone narrows down the
+matches, e.g. when the ids are mostly distinct. With few distinct ids, the spatial
+predicate is evaluated on most pairs of rows, and the spatial join, which also
+prunes the right side, is faster. To run joins with an equality condition as
+spatial joins, the equality then being applied as a filter on the matches:
+
+```python
+ctx = SessionContext(config={"spatialchunk.prefer_spatial_join": "true"})
+```
+
+or `SET spatialchunk.prefer_spatial_join = true` in SQL.
 
 ### Pruning the right side
 
@@ -165,12 +181,19 @@ single column, the geometry column.
 
 ### Join order
 
-DataFusion can swap the sides of a join, from their statistics, to put the
-smaller side on the left (`datafusion.optimizer.join_reordering`, enabled by
-default). That's usually what's wanted, but if the statistics put the large table
-on the left, the index is built from it, and the small table is pruned instead,
-which loses most of the benefit. To make sure the index is built from the table
-written on the left, disable the reordering:
+The sides of a spatial join can be swapped, so that the index is built from the
+other side:
+
+- A zarr store, an icechunk repo or geoparquet files on only one side is put on the
+  right, so that it's pruned.
+- Otherwise, if the number of rows of both sides is known, the smaller side is put
+  on the left.
+- Otherwise, the sides are kept as written.
+
+The output columns are the same either way. To keep the sides as written, so that
+the index is built from the table written on the left, disable the reordering
+(`datafusion.optimizer.join_reordering`, enabled by default, it also applies to
+DataFusion's other joins):
 
 ```python
 ctx = SessionContext(config={"datafusion.optimizer.join_reordering": "false"})

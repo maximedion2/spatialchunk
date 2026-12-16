@@ -20,7 +20,7 @@ use datafusion::datasource::listing::ListingTableUrl;
 use datafusion::datasource::MemTable;
 use datafusion::prelude::{SessionConfig, SessionContext};
 use pyo3::prelude::*;
-use spatialchunk::geospatial::RegisterGeoParquet;
+use spatialchunk::geospatial::{RegisterGeoParquet, SpatialchunkOptions};
 use spatialchunk::table::{IcechunkUrlBuilder, IcechunkVersion, RegisterZarr, ZarrUrlBuilder};
 use spatialchunk::zarr_session_context_with_config;
 
@@ -50,11 +50,17 @@ impl PySessionContext {
     #[new]
     #[pyo3(signature = (config=None))]
     fn new(config: Option<HashMap<String, String>>) -> PyResult<Self> {
-        let config = match config {
-            Some(config) => SessionConfig::from_string_hash_map(&config).map_err(to_py_err)?,
-            None => SessionConfig::new(),
-        };
-        let ctx = zarr_session_context_with_config(config).map_err(to_py_err)?;
+        // the extension is registered first so that its `spatialchunk.*` keys
+        // can be set along with datafusion's.
+        let mut session_config =
+            SessionConfig::new().with_option_extension(SpatialchunkOptions::default());
+        for (key, value) in config.unwrap_or_default() {
+            session_config
+                .options_mut()
+                .set(&key, &value)
+                .map_err(to_py_err)?;
+        }
+        let ctx = zarr_session_context_with_config(session_config).map_err(to_py_err)?;
         Ok(Self { ctx })
     }
 

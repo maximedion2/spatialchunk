@@ -14,16 +14,17 @@ pub(crate) mod common;
 pub(crate) mod file_source;
 pub(crate) mod geos;
 pub(crate) mod join_predicates;
+pub(crate) mod logical;
+pub mod options;
 pub(crate) mod probe_pruning_expr;
 pub mod register;
 pub(crate) mod spatial_join_exec;
-pub(crate) mod spatial_join_optimizer;
 pub(crate) mod spatial_join_stream;
 pub mod udfs;
 
+pub use options::SpatialchunkOptions;
 pub use register::RegisterGeoParquet;
 pub use spatial_join_exec::SpatialJoinExec;
-pub use spatial_join_optimizer::SpatialJoinPhysicalOptimizer;
 pub use udfs::{
     ShiftLongitudeUdf, StAreaUdf, StBufferUdf, StContainsUdf, StCoveredByUdf, StCoversUdf,
     StDWithinUdf, StDistanceUdf, StGeomFromWkbUdf, StGeomFromWktUdf, StIntersectsUdf,
