@@ -182,9 +182,9 @@ mod table_provider_tests {
 
     use super::*;
     use crate::geospatial::file_source::geoparquet_file_source::GeoParquetFormatFactory;
+    use crate::geospatial::logical::{SpatialJoinQueryPlanner, SpatialJoinRule};
     use crate::geospatial::test_utils::{wkt_to_wkb, write_geoparquet_covering};
     use crate::geospatial::udfs::st_point::StPointUdf;
-    use crate::geospatial::logical::{SpatialJoinQueryPlanner, SpatialJoinRule};
     use crate::geospatial::{
         StDWithinUdf, StGeomFromWkbUdf, StGeomFromWktUdf, StIntersectsUdf, StWithinUdf,
     };
